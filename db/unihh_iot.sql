@@ -612,7 +612,12 @@ INSERT INTO `sys_user_role` (`id`, `user_id`, `role_id`) VALUES
 --
 ALTER TABLE `iot_alarm`
     ADD PRIMARY KEY (`id`) USING BTREE,
-  ADD UNIQUE KEY `alarm_id` (`alarm_id`) USING BTREE;
+  ADD UNIQUE KEY `alarm_id` (`alarm_id`) USING BTREE,
+  ADD KEY `idx_alarm_status_id` (`status`,`id`) USING BTREE,
+  ADD KEY `idx_alarm_level_id` (`alarm_level`,`id`) USING BTREE,
+  ADD KEY `idx_alarm_rule_id` (`rule_id`,`id`) USING BTREE,
+  ADD KEY `idx_alarm_device_id` (`device_id`) USING BTREE,
+  ADD KEY `idx_alarm_time` (`alarm_time`) USING BTREE;
 
 --
 -- 表的索引 `iot_device`

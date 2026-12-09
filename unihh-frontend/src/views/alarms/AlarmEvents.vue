@@ -17,7 +17,7 @@
         </span>
       </div>
       <div class="header-actions">
-        <el-button type="primary" plain @click="fetchAlarms">
+        <el-button type="primary" plain :loading="loading" @click="fetchAlarms">
           <SvgIcon name="refresh" :size="16" />
           刷新数据
         </el-button>
@@ -63,7 +63,7 @@
         <div class="metric-info">
           <span class="metric-label">今日告警总数</span>
           <div class="metric-val-wrap">
-            <span class="metric-value text-cyan">{{ alarmList.length }}</span>
+            <span class="metric-value text-cyan">{{ todayCount }}</span>
             <span class="metric-unit">次</span>
           </div>
         </div>
@@ -90,6 +90,7 @@
           placeholder="搜索告警编号、设备ID、监控点或消息..."
           clearable
           style="width: 260px;"
+          @keyup.enter="handleSearch"
         >
           <template #prefix>
             <SvgIcon name="filter" :size="14" color="#94a3b8" />
@@ -130,14 +131,14 @@
           <el-option label="RULE_103 车间湿度过高排风规则" value="RULE_103" />
         </el-select>
 
-        <el-button type="primary" @click="handleSearch">
+        <el-button type="primary" :loading="loading" @click="handleSearch">
           <SvgIcon name="filter" :size="14" />
           查询
         </el-button>
         <el-button type="default" @click="resetFilters">重置筛选</el-button>
 
         <div class="search-counter">
-          共找到 <strong>{{ filteredAlarms.length }}</strong> 条告警事件
+          共找到 <strong>{{ totalCount }}</strong> 条告警事件
         </div>
       </div>
     </div>
@@ -157,6 +158,7 @@
       </div>
 
       <el-table
+        v-loading="loading"
         :data="paginatedAlarms"
         style="width: 100%"
         stripe
@@ -272,7 +274,7 @@
           v-model:current-page="currentPage"
           v-model:page-size="pageSize"
           :page-sizes="[8, 16, 24, 32]"
-          :total="filteredAlarms.length"
+          :total="totalCount"
           layout="total, sizes, prev, pager, next, jumper"
           background
           @size-change="handleSizeChange"
@@ -377,7 +379,7 @@ import { ref, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import SvgIcon from '../../components/common/SvgIcon.vue'
 import { hasPermission } from '@/utils/permission'
-import { getAlarmList, confirmAlarm, resolveAlarm } from '../../api/alarm'
+import { getAlarmList, confirmAlarm, batchConfirmAlarms, resolveAlarm } from '../../api/alarm'
 
 // Search & Filter & Pagination States
 const queryForm = ref({ keyword: '', level: '', status: null, ruleId: '' })
@@ -385,47 +387,10 @@ const activeQueryParams = ref({ keyword: '', level: '', status: null, ruleId: ''
 const selectedRows = ref([])
 const currentPage = ref(1)
 const pageSize = ref(8)
-
-const fetchAlarmsFromApi = async () => {
-  try {
-    const params = {}
-    if (activeQueryParams.value.keyword) params.keyword = activeQueryParams.value.keyword
-    if (activeQueryParams.value.level) params.level = activeQueryParams.value.level
-    if (activeQueryParams.value.status !== null && activeQueryParams.value.status !== '') params.status = activeQueryParams.value.status
-    if (activeQueryParams.value.ruleId) params.ruleId = activeQueryParams.value.ruleId
-    const res = await getAlarmList(params)
-    const data = (res && res.data) ? res.data : res
-    if (data) {
-      const list = Array.isArray(data) ? data : (data.list || [])
-      if (list && list.length >= 0) {
-        alarmList.value = list.map(item => ({
-          id: item.id || item.alarmId,
-          alarmId: item.alarmId || item.id,
-          ruleId: item.ruleId || 'RULE_101',
-          ruleName: item.alarmTitle || '规则触发告警',
-          deviceId: item.deviceId,
-          deviceName: item.deviceName || item.deviceId,
-          pointCode: item.metric || 'telemetry',
-          alarmLevel: item.alarmLevel || 'WARN',
-          alarmMessage: item.alarmTitle + (item.triggerValue ? ` (触发值: ${item.triggerValue})` : ''),
-          value: item.triggerValue || '--',
-          triggerTime: item.alarmTime ? new Date(item.alarmTime).toLocaleString() : new Date().toLocaleString(),
-          status: item.status !== undefined ? item.status : 0,
-          remark: item.remark || '',
-          linkageLogs: [
-            { actionName: '规则引擎计算并触发联动告警记录', status: 'SUCCESS', time: 'SYSTEM' }
-          ]
-        }))
-      }
-    }
-  } catch (e) {
-    console.warn('Backend API connection warning for alarms, using local fallback', e)
-  }
-}
-
-onMounted(() => {
-  fetchAlarmsFromApi()
-})
+const loading = ref(false)
+const isServerPaginated = ref(false)
+const serverTotal = ref(0)
+const serverStats = ref(null)
 
 const detailModalVisible = ref(false)
 const currentAlarm = ref(null)
@@ -433,15 +398,93 @@ const handlingNote = ref('')
 
 const alarmList = ref([])
 
-const pendingCount = computed(() => alarmList.value.filter(a => a.status === 0).length)
-const criticalCount = computed(() => alarmList.value.filter(a => a.alarmLevel === 'CRITICAL' || a.alarmLevel === 'HIGH').length)
+const mapAlarmItem = (item) => ({
+  id: item.id || item.alarmId,
+  alarmId: item.alarmId || item.id,
+  ruleId: item.ruleId || 'RULE_101',
+  ruleName: item.alarmTitle || '规则触发告警',
+  deviceId: item.deviceId,
+  deviceName: item.deviceName || item.deviceId,
+  pointCode: item.metric || 'telemetry',
+  alarmLevel: item.alarmLevel || 'WARN',
+  alarmMessage: item.alarmTitle + (item.triggerValue ? ` (触发值: ${item.triggerValue})` : ''),
+  value: item.triggerValue || '--',
+  triggerTime: item.alarmTime ? new Date(item.alarmTime).toLocaleString() : new Date().toLocaleString(),
+  status: item.status !== undefined ? item.status : 0,
+  remark: item.remark || '',
+  linkageLogs: [
+    { actionName: '规则引擎计算并触发联动告警记录', status: 'SUCCESS', time: 'SYSTEM' }
+  ]
+})
+
+const fetchAlarmsFromApi = async () => {
+  loading.value = true
+  try {
+    const params = {
+      pageNum: currentPage.value,
+      pageSize: pageSize.value
+    }
+    if (activeQueryParams.value.keyword) params.keyword = activeQueryParams.value.keyword
+    if (activeQueryParams.value.level) params.level = activeQueryParams.value.level
+    if (activeQueryParams.value.status !== null && activeQueryParams.value.status !== '') params.status = activeQueryParams.value.status
+    if (activeQueryParams.value.ruleId) params.ruleId = activeQueryParams.value.ruleId
+    const res = await getAlarmList(params)
+    const data = (res && res.data) ? res.data : res
+    if (data) {
+      if (!Array.isArray(data) && Array.isArray(data.list)) {
+        isServerPaginated.value = true
+        alarmList.value = data.list.map(mapAlarmItem)
+        serverTotal.value = typeof data.total === 'number' ? data.total : alarmList.value.length
+        if (data.stats) {
+          serverStats.value = data.stats
+        }
+      } else {
+        isServerPaginated.value = false
+        const list = Array.isArray(data) ? data : (data.list || [])
+        alarmList.value = list.map(mapAlarmItem)
+      }
+    }
+  } catch (e) {
+    console.warn('Backend API connection warning for alarms, using local fallback', e)
+  } finally {
+    loading.value = false
+  }
+}
+
+const pendingCount = computed(() => {
+  if (isServerPaginated.value && serverStats.value && serverStats.value.pendingCount !== undefined) {
+    return serverStats.value.pendingCount
+  }
+  return alarmList.value.filter(a => a.status === 0).length
+})
+
+const criticalCount = computed(() => {
+  if (isServerPaginated.value && serverStats.value && serverStats.value.criticalCount !== undefined) {
+    return serverStats.value.criticalCount
+  }
+  return alarmList.value.filter(a => a.alarmLevel === 'CRITICAL' || a.alarmLevel === 'HIGH').length
+})
+
+const todayCount = computed(() => {
+  if (isServerPaginated.value && serverStats.value && serverStats.value.todayCount !== undefined) {
+    return serverStats.value.todayCount
+  }
+  return alarmList.value.length
+})
+
 const resolutionRate = computed(() => {
+  if (isServerPaginated.value && serverStats.value && serverStats.value.resolutionRate !== undefined) {
+    return serverStats.value.resolutionRate
+  }
   if (alarmList.value.length === 0) return 100
   const resolved = alarmList.value.filter(a => a.status === 2 || a.status === 1).length
   return Math.round((resolved / alarmList.value.length) * 100)
 })
 
 const filteredAlarms = computed(() => {
+  if (isServerPaginated.value) {
+    return alarmList.value
+  }
   return alarmList.value.filter(item => {
     if (activeQueryParams.value.keyword) {
       const kw = activeQueryParams.value.keyword.toLowerCase()
@@ -458,7 +501,17 @@ const filteredAlarms = computed(() => {
   })
 })
 
+const totalCount = computed(() => {
+  if (isServerPaginated.value) {
+    return serverTotal.value
+  }
+  return filteredAlarms.value.length
+})
+
 const paginatedAlarms = computed(() => {
+  if (isServerPaginated.value) {
+    return alarmList.value
+  }
   const start = (currentPage.value - 1) * pageSize.value
   const end = start + pageSize.value
   return filteredAlarms.value.slice(start, end)
@@ -480,10 +533,16 @@ const handleSelectionChange = (rows) => {
 const handleSizeChange = (val) => {
   pageSize.value = val
   currentPage.value = 1
+  if (isServerPaginated.value) {
+    fetchAlarmsFromApi()
+  }
 }
 
 const handleCurrentChange = (val) => {
   currentPage.value = val
+  if (isServerPaginated.value) {
+    fetchAlarmsFromApi()
+  }
 }
 
 const handleSearch = () => {
@@ -492,8 +551,8 @@ const handleSearch = () => {
   fetchAlarmsFromApi()
 }
 
-const fetchAlarms = () => {
-  fetchAlarmsFromApi()
+const fetchAlarms = async () => {
+  await fetchAlarmsFromApi()
   ElMessage.success('最新告警中心事件列表已同步更新')
 }
 
@@ -554,19 +613,25 @@ const batchConfirm = () => {
     inputPlaceholder: '如：值班员批量核实并确认告警，已通知现场集中处置',
     inputValue: '值班人员批量核对并确认告警事件',
     inputType: 'textarea'
-  }).then(({ value }) => {
+  }).then(async ({ value }) => {
     const remark = value ? value.trim() : '批量确认告警'
-    selectedRows.value.forEach(async (row) => {
-      if (row.status === 0) {
+    const pendingRows = selectedRows.value.filter(row => row.status === 0)
+    const alarmIds = pendingRows.map(row => String(row.alarmId || row.id))
+    if (alarmIds.length > 0) {
+      try {
+        await batchConfirmAlarms({ alarmIds, handleUser: 'admin', remark })
+      } catch (e) {
+        await Promise.all(pendingRows.map(row =>
+          confirmAlarm(row.alarmId || row.id, { handleUser: 'admin', remark }).catch(() => {})
+        ))
+      }
+      pendingRows.forEach(row => {
         row.status = 1
         row.remark = remark
-        try {
-          await confirmAlarm(row.alarmId || row.id, { handleUser: 'admin', remark })
-        } catch (e) {}
-      }
-    })
+      })
+    }
     ElMessage.success(`成功批量确认 ${selectedRows.value.length} 条告警事件`)
-    fetchAlarmsFromApi()
+    await fetchAlarmsFromApi()
   }).catch(() => {})
 }
 
@@ -609,7 +674,7 @@ const submitResolve = async () => {
 }
 
 onMounted(() => {
-  fetchAlarms()
+  fetchAlarmsFromApi()
 })
 </script>
 

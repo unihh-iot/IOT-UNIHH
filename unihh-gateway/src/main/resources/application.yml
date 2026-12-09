@@ -6,6 +6,12 @@ spring:
     name: unihh-gateway
 
 unihh:
+  gateway:
+    http:
+      connect-timeout: 3000
+      read-timeout: 8000
+      max-total: 200
+      max-per-route: 50
   services:
     admin-service:
       host: ${UNIHH_ADMIN_HOST:127.0.0.1}

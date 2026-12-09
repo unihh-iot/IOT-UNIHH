@@ -25,7 +25,9 @@ import com.unihh.iot.common.model.AlarmRecord;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 @Service
 public class AlarmServiceImpl implements AlarmService {
@@ -36,6 +38,25 @@ public class AlarmServiceImpl implements AlarmService {
     @Override
     public List<AlarmRecord> getAlarmList(String keyword, String alarmLevel, Integer status, String ruleId) {
         return alarmDao.findAll(keyword, alarmLevel, status, ruleId);
+    }
+
+    @Override
+    public Map<String, Object> getAlarmPage(String keyword, String alarmLevel, Integer status, String ruleId,
+                                            Integer pageNum, Integer pageSize) {
+        int page = (pageNum != null && pageNum > 0) ? pageNum : 1;
+        int size = (pageSize != null && pageSize > 0) ? pageSize : 8;
+
+        List<AlarmRecord> list = alarmDao.findPage(keyword, alarmLevel, status, ruleId, page, size);
+        int total = alarmDao.count(keyword, alarmLevel, status, ruleId);
+        Map<String, Object> stats = alarmDao.getAlarmStats();
+
+        Map<String, Object> result = new HashMap<>();
+        result.put("list", list);
+        result.put("total", total);
+        result.put("pageNum", page);
+        result.put("pageSize", size);
+        result.put("stats", stats);
+        return result;
     }
 
     @Override
@@ -61,6 +82,11 @@ public class AlarmServiceImpl implements AlarmService {
     @Override
     public boolean acknowledgeAlarm(String alarmId, String handleUser, String remark) {
         return alarmDao.updateStatus(alarmId, 1, handleUser, remark) > 0;
+    }
+
+    @Override
+    public int batchAcknowledgeAlarms(List<String> alarmIds, String handleUser, String remark) {
+        return alarmDao.batchUpdateStatus(alarmIds, 1, handleUser, remark);
     }
 
     @Override

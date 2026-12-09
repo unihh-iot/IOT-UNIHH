@@ -171,6 +171,16 @@ public class DashboardDao {
         }
     }
 
+    public List<Map<String, Object>> getAlarmStatusDistribution() {
+        if (jdbcTemplate == null) return Collections.emptyList();
+        try {
+            String sql = "SELECT status, COUNT(*) as count FROM iot_alarm GROUP BY status";
+            return jdbcTemplate.queryForList(sql);
+        } catch (Exception e) {
+            return Collections.emptyList();
+        }
+    }
+
     public List<Map<String, Object>> getAlarmLevelDistribution() {
         if (jdbcTemplate == null) return Collections.emptyList();
         try {

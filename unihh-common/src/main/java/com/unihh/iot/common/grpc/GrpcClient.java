@@ -42,6 +42,7 @@ public class GrpcClient {
             log.info("[gRPC Client] 建立 Netty HTTP/2 Channel 物理连接: {}", key);
             return ManagedChannelBuilder.forAddress(host, grpcPort)
                     .usePlaintext()
+                    .maxInboundMessageSize(16 * 1024 * 1024)
                     .keepAliveTime(30, TimeUnit.SECONDS)
                     .keepAliveTimeout(10, TimeUnit.SECONDS)
                     .build();
@@ -57,7 +58,8 @@ public class GrpcClient {
             GrpcModels.RpcRequest request = new GrpcModels.RpcRequest(methodName, paramObj);
             log.info("[gRPC Client 发起 RPC 调取] {}:{} -> {}.{}()", host, grpcPort, serviceName, methodName);
 
-            return ClientCalls.blockingUnaryCall(channel, methodDesc, CallOptions.DEFAULT, request);
+            return ClientCalls.blockingUnaryCall(
+                    channel, methodDesc, CallOptions.DEFAULT.withDeadlineAfter(8, TimeUnit.SECONDS), request);
         } catch (Exception e) {
             log.error("[gRPC Client 调用异常] host={}, port={}, service={}, method={}", host, grpcPort, serviceName, methodName, e);
             return GrpcModels.RpcResponse.fail("gRPC 内部服务调用异常: " + e.getMessage());

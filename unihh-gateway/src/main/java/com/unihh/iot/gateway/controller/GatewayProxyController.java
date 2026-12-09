@@ -24,6 +24,7 @@ import com.unihh.iot.common.grpc.GrpcModels;
 import com.unihh.iot.common.model.R;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
@@ -44,8 +45,12 @@ import javax.servlet.http.HttpServletRequest;
 @RequestMapping("/api/v1")
 public class GatewayProxyController {
     private static final Logger log = LoggerFactory.getLogger(GatewayProxyController.class);
-    private final RestTemplate restTemplate = new RestTemplate();
+    private final RestTemplate restTemplate;
 
+    public GatewayProxyController(
+            @Qualifier("gatewayProxyRestTemplate") RestTemplate restTemplate) {
+        this.restTemplate = restTemplate;
+    }
     /** RFC 2616 逐跳头清单: 代理转发时不应透传，否则会与本机 Tomcat 自身生成的同名头重复 */
     private static final Set<String> HOP_BY_HOP_HEADERS = new HashSet<>(Arrays.asList(
             "transfer-encoding", "content-length", "connection", "keep-alive",

@@ -58,6 +58,7 @@ public class GrpcServerRunner {
                     .build();
 
             runner.server = ServerBuilder.forPort(port)
+                    .maxInboundMessageSize(16 * 1024 * 1024)
                     .addService(serviceDefinition)
                     .build()
                     .start();

@@ -21,12 +21,15 @@ package com.unihh.iot.admin.service;
 
 import com.unihh.iot.common.model.AlarmRecord;
 import java.util.List;
+import java.util.Map;
 
 public interface AlarmService {
     List<AlarmRecord> getAlarmList(String keyword, String alarmLevel, Integer status, String ruleId);
+    Map<String, Object> getAlarmPage(String keyword, String alarmLevel, Integer status, String ruleId, Integer pageNum, Integer pageSize);
     AlarmRecord getAlarmById(String alarmId);
     boolean createAlarm(AlarmRecord alarm);
     boolean acknowledgeAlarm(String alarmId, String handleUser, String remark);
+    int batchAcknowledgeAlarms(List<String> alarmIds, String handleUser, String remark);
     boolean resolveAlarm(String alarmId, String handleUser, String remark);
     boolean deleteAlarm(String alarmId);
 }

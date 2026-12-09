@@ -320,7 +320,12 @@ public class DatabaseInitializer implements CommandLineRunner {
                     + "`alarm_time` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '告警发生时间',"
                     + "`handle_time` DATETIME DEFAULT NULL COMMENT '最后处理时间',"
                     + "`handle_user` VARCHAR(64) DEFAULT NULL COMMENT '处理人账号',"
-                    + "`remark` VARCHAR(512) DEFAULT NULL COMMENT '处理备注记录'"
+                    + "`remark` VARCHAR(512) DEFAULT NULL COMMENT '处理备注记录',"
+                    + "INDEX `idx_alarm_status_id` (`status`, `id`),"
+                    + "INDEX `idx_alarm_level_id` (`alarm_level`, `id`),"
+                    + "INDEX `idx_alarm_rule_id` (`rule_id`, `id`),"
+                    + "INDEX `idx_alarm_device_id` (`device_id`),"
+                    + "INDEX `idx_alarm_time` (`alarm_time`)"
                     + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='告警事件明细表';");
 
             // 7. 日志管理表 iot_log
@@ -494,6 +499,13 @@ public class DatabaseInitializer implements CommandLineRunner {
         renameColumnIfExists("iot_alarm", "product_key", "model_key", "VARCHAR(64) DEFAULT NULL COMMENT '关联物模型Key'");
         renameColumnIfExists("iot_log", "product_key", "model_key", "VARCHAR(64) DEFAULT NULL COMMENT '关联物模型Key'");
 
+        // 自动为告警表补充高频过滤与排序复合索引，解决大数据量下全表扫描与 filesort 超时问题
+        addIndexIfNotExists("iot_alarm", "idx_alarm_status_id", "`status`, `id`");
+        addIndexIfNotExists("iot_alarm", "idx_alarm_level_id", "`alarm_level`, `id`");
+        addIndexIfNotExists("iot_alarm", "idx_alarm_rule_id", "`rule_id`, `id`");
+        addIndexIfNotExists("iot_alarm", "idx_alarm_device_id", "`device_id`");
+        addIndexIfNotExists("iot_alarm", "idx_alarm_time", "`alarm_time`");
+
         try {
             jdbcTemplate.update("UPDATE `iot_driver_info` SET `description` = '支持标准 Modbus TCP 保持寄存器与输入寄存器读写 (FC01-FC06/FC15/FC16 功能码)。', `manifest_yaml` = ? WHERE `driver_code` = 'modbus-tcp' AND (`manifest_yaml` IS NULL OR `manifest_yaml` = '' OR `manifest_yaml` NOT LIKE '%addressRule%')", MODBUS_YAML);
             jdbcTemplate.update("UPDATE `iot_driver_info` SET `description` = '支持西门子 S7-200 SMART / S7-300 / S7-1200 / S7-1500 PLC DB 块、M 区、I/Q 区数据读写。', `manifest_yaml` = ? WHERE `driver_code` = 's7-driver' AND (`manifest_yaml` IS NULL OR `manifest_yaml` = '' OR `manifest_yaml` NOT LIKE '%addressRule%')", S7_YAML);
@@ -542,6 +554,20 @@ public class DatabaseInitializer implements CommandLineRunner {
             }
         } catch (Exception e) {
             log.warn("[DatabaseInitializer] 检查/移除字段 `{}`.`{}` 时跳过: {}", tableName, columnName, e.getMessage());
+        }
+    }
+
+    private void addIndexIfNotExists(String tableName, String indexName, String indexColumns) {
+        try {
+            Integer count = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = ? AND index_name = ?",
+                Integer.class, tableName, indexName);
+            if (count == null || count == 0) {
+                jdbcTemplate.execute("ALTER TABLE `" + tableName + "` ADD INDEX `" + indexName + "` (" + indexColumns + ") USING BTREE");
+                log.info("[DatabaseInitializer] 已自动为表 `{}` 补充索引 `{}` ({})", tableName, indexName, indexColumns);
+            }
+        } catch (Exception e) {
+            log.warn("[DatabaseInitializer] 检查/添加索引 `{}`.`{}` 时跳过: {}", tableName, indexName, e.getMessage());
         }
     }
 

@@ -90,14 +90,32 @@ public class DashboardServiceImpl implements DashboardService {
         throughputMap.put("avgLatencyMs", "18.6 ms");
         result.put("throughput", throughputMap);
 
-        // 6. 告警事件指标
-        int pendingAlarms = dashboardDao.countAlarmsByStatus(0);
-        int confirmedAlarms = dashboardDao.countAlarmsByStatus(1);
-        int resolvedAlarms = dashboardDao.countAlarmsByStatus(2);
-        int criticalAlarms = dashboardDao.countAlarmsByLevel("CRITICAL");
-        int highAlarms = dashboardDao.countAlarmsByLevel("HIGH");
-        int warnAlarms = dashboardDao.countAlarmsByLevel("WARN");
-        int infoAlarms = dashboardDao.countAlarmsByLevel("INFO");
+        // 6. 告警事件指标 (基于覆盖索引聚合查询，避免 7 次独立全表扫描)
+        int pendingAlarms = 0;
+        int confirmedAlarms = 0;
+        int resolvedAlarms = 0;
+        for (Map<String, Object> row : dashboardDao.getAlarmStatusDistribution()) {
+            Number stNum = (Number) row.get("status");
+            Number cntNum = (Number) row.get("count");
+            int st = stNum != null ? stNum.intValue() : -1;
+            int cnt = cntNum != null ? cntNum.intValue() : 0;
+            if (st == 0) pendingAlarms += cnt;
+            else if (st == 1) confirmedAlarms += cnt;
+            else if (st == 2) resolvedAlarms += cnt;
+        }
+        int criticalAlarms = 0;
+        int highAlarms = 0;
+        int warnAlarms = 0;
+        int infoAlarms = 0;
+        for (Map<String, Object> row : dashboardDao.getAlarmLevelDistribution()) {
+            String lvl = row.get("level") != null ? row.get("level").toString().toUpperCase(Locale.ROOT) : "";
+            Number cntNum = (Number) row.get("count");
+            int cnt = cntNum != null ? cntNum.intValue() : 0;
+            if ("CRITICAL".equals(lvl)) criticalAlarms += cnt;
+            else if ("HIGH".equals(lvl)) highAlarms += cnt;
+            else if ("WARN".equals(lvl)) warnAlarms += cnt;
+            else if ("INFO".equals(lvl)) infoAlarms += cnt;
+        }
         Map<String, Object> alarmsMap = new HashMap<>();
         alarmsMap.put("total", pendingAlarms + confirmedAlarms + resolvedAlarms);
         alarmsMap.put("pending", pendingAlarms);

@@ -16,6 +16,14 @@ export function confirmAlarm(alarmId, data) {
   });
 }
 
+export function batchConfirmAlarms(data) {
+  return request({
+    url: '/alarms/batch-confirm',
+    method: 'post',
+    data
+  });
+}
+
 export function resolveAlarm(alarmId, data) {
   return request({
     url: `/alarms/${alarmId}/resolve`,
