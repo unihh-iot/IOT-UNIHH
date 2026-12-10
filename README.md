@@ -462,3 +462,6 @@ Follow semantic commit conventions:
 ## Open Source License
 
 This project is licensed under the [Apache License 2.0](LICENSE.txt). Refer to the local [LICENSE.txt](LICENSE.txt) file for full license terms.
+
+### Click the link to join the UNIHH-IOT communication group
+[UNIHH-IOT Open Source Communication Group](https://qm.qq.com/q/O14Mf2oXGG)

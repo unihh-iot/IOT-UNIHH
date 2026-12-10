@@ -479,3 +479,6 @@ git checkout -b feature/driver-bacnet
 ## 开源协议
 
 本项目遵循 [Apache License 2.0](LICENSE.txt) 开源授权协议，完整授权声明请参阅本地关联的 [LICENSE.txt](LICENSE.txt) 文件。
+
+### 点击链接加入UNIHH-IOT交流群
+[UNIHH-IOT开源交流群](https://qm.qq.com/q/O14Mf2oXGG)
